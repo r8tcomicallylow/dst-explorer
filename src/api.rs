@@ -363,11 +363,7 @@ pub fn resolve_download(album_id: u64) -> Result<Resolution, String> {
     if let Some(location) = response.headers().get(LOCATION) {
         let location = location.to_str().unwrap_or_default().trim();
         if !location.is_empty() {
-            let target = if location.starts_with("http") {
-                location.to_string()
-            } else {
-                format!("{SITE}/{location}")
-            };
+            let target = absolutize(&format!("{SITE}/"), location);
             return resolve_host(&client, &target, 0);
         }
     }
@@ -470,8 +466,11 @@ fn resolve_host(client: &Client, url: &str, depth: usize) -> Result<Resolution, 
     if let Ok(response) = response {
         if let Some(location) = response.headers().get(LOCATION) {
             let location = location.to_str().unwrap_or_default().trim().to_string();
-            if location.starts_with("http") {
-                return resolve_host(client, &location, depth + 1);
+            if !location.is_empty() {
+                let next = absolutize(url, &location);
+                if next != url {
+                    return resolve_host(client, &next, depth + 1);
+                }
             }
         }
         let content_type = response
@@ -522,9 +521,10 @@ fn resolve_mediafire(client: &Client, url: &str) -> Result<Resolution, String> {
     let doc = Html::parse_document(&text);
     if let Some(button) = doc.select(&sel("a#downloadButton")).next() {
         if let Some(href) = attr_of(&button, "href") {
-            if href.starts_with("http") {
+            let target = absolutize(url, &href);
+            if target.starts_with("http://") || target.starts_with("https://") {
                 return Ok(Resolution::Direct(DirectLink {
-                    url: href,
+                    url: target,
                     headers: vec![("Referer".into(), "https://www.mediafire.com/".into())],
                 }));
             }
@@ -536,6 +536,7 @@ fn resolve_mediafire(client: &Client, url: &str) -> Result<Resolution, String> {
         .filter_map(|a| attr_of(&a, "href"))
         .find(|h| h.contains("mediafire.com/file/") || h.contains("download.mediafire.com"))
     {
+        let href = absolutize(url, &href);
         return Ok(Resolution::Direct(DirectLink {
             url: href,
             headers: vec![("Referer".into(), "https://www.mediafire.com/".into())],
@@ -572,7 +573,8 @@ fn resolve_google_drive(client: &Client, url: &str) -> Result<Resolution, String
     let mut cookies = collect_cookies(&response);
     if let Some(location) = response.headers().get(LOCATION) {
         let location = location.to_str().unwrap_or_default().trim().to_string();
-        if location.starts_with("http") {
+        if !location.is_empty() {
+            let location = absolutize(&confirm_url, &location);
             return Ok(Resolution::Direct(DirectLink {
                 url: location,
                 headers: vec![("Referer".into(), "https://drive.google.com/".into())],
@@ -741,6 +743,22 @@ mod tests {
 
     fn live_client() -> Client {
         page_client()
+    }
+
+    #[test]
+    fn absolutize_resolves_relative_redirects() {
+        assert_eq!(
+            absolutize("https://example.com/a/b", "/download"),
+            "https://example.com/download"
+        );
+        assert_eq!(
+            absolutize("https://example.com/a/b", "../download"),
+            "https://example.com/download"
+        );
+        assert_eq!(
+            absolutize("https://example.com/a/b", "//cdn.example.com/file.zip"),
+            "https://cdn.example.com/file.zip"
+        );
     }
 
     #[test]
