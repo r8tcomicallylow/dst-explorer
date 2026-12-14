@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this format.
 
 ## [Unreleased]
 
+## [1.3.5] - 2026-12-15
+
+### Fixed
+- Relative download redirects and host-page links are now resolved against the
+  current URL, including root-relative and protocol-relative links
+
 ## [1.3.4] - 2026-11-09
 
 ### Added
